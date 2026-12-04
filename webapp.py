@@ -98,6 +98,7 @@ def worker_loop() -> None:
                 "--db", str(DB_FILE),
                 "--direct", "--workers", "1",
                 "--max-pages", str(job["max_pages"]),
+                "--research",
                 "--min-interval", "2",
                 "--delay-min", "3", "--delay-max", "6",
                 "--lang", "pt", "--gl", "br",
@@ -256,8 +257,12 @@ class Handler(BaseHTTPRequestHandler):
             if not CSV_FILE.exists():
                 self.send_body(404, "Ainda não há CSV. Conclua uma pesquisa primeiro.".encode("utf-8"), "text/plain; charset=utf-8")
                 return
+            download_name = (
+                f"google-maps-results-{datetime.now(timezone.utc).strftime('%Y%m%d-%H%M%S')}-"
+                f"{uuid.uuid4().hex[:6]}.csv"
+            )
             self.send_body(200, CSV_FILE.read_bytes(), "text/csv; charset=utf-8",
-                           {"Content-Disposition": 'attachment; filename="google-maps-results.csv"'})
+                           {"Content-Disposition": f'attachment; filename="{download_name}"'})
         else:
             self.send_body(404, b"Not found", "text/plain; charset=utf-8")
 
