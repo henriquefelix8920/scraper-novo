@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import csv
 import hmac
 import json
 import logging
@@ -23,6 +24,8 @@ DATA_DIR = Path(os.environ.get("DATA_DIR", "/gmapsdata/scraper_novo"))
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 LOG_DIR = DATA_DIR / "logs"
 LOG_DIR.mkdir(parents=True, exist_ok=True)
+JOBS_DIR = DATA_DIR / "jobs"
+JOBS_DIR.mkdir(parents=True, exist_ok=True)
 STATE_FILE = DATA_DIR / "web_jobs.json"
 DB_FILE = DATA_DIR / "state.sqlite3"
 CSV_FILE = DATA_DIR / "businesses.csv"
@@ -35,6 +38,43 @@ log = logging.getLogger("scraper-web")
 jobs_lock = threading.RLock()
 jobs: dict[str, dict] = {}
 work_queue: queue.Queue[str] = queue.Queue()
+csv_lock = threading.Lock()
+
+
+def merge_job_csv(job_csv: Path) -> int:
+    """Add a completed job CSV to the all-jobs CSV, deduplicating by place identity."""
+    if not job_csv.exists() or job_csv.stat().st_size == 0:
+        return 0
+    with job_csv.open("r", newline="", encoding="utf-8-sig") as source:
+        reader = csv.DictReader(source)
+        if not reader.fieldnames:
+            return 0
+        fieldnames = reader.fieldnames
+        rows = list(reader)
+    if not rows:
+        return 0
+
+    def row_key(row: dict) -> str:
+        return (row.get("place_id") or row.get("google_maps_url")
+                or (row.get("name", "") + "|" + row.get("address", ""))).strip()
+
+    with csv_lock:
+        known = set()
+        has_file = CSV_FILE.exists() and CSV_FILE.stat().st_size > 0
+        if has_file:
+            with CSV_FILE.open("r", newline="", encoding="utf-8-sig") as existing:
+                for old in csv.DictReader(existing):
+                    key = row_key(old)
+                    if key:
+                        known.add(key)
+        added = [row for row in rows if row_key(row) and row_key(row) not in known]
+        if added:
+            with CSV_FILE.open("a" if has_file else "w", newline="", encoding="utf-8") as target:
+                writer = csv.DictWriter(target, fieldnames=fieldnames, extrasaction="ignore")
+                if not has_file:
+                    writer.writeheader()
+                writer.writerows(added)
+        return len(added)
 
 
 def now_iso() -> str:
@@ -89,13 +129,19 @@ def worker_loop() -> None:
                 job["log_tail"] = []
                 save_jobs()
 
+            job_dir = JOBS_DIR / job_id
+            job_dir.mkdir(parents=True, exist_ok=True)
+            job_csv = job_dir / "businesses.csv"
+            job_reviews = job_dir / "reviews.csv"
+            job_db = job_dir / "state.sqlite3"
+
             args = [
                 sys.executable, str(ROOT / "main.py"), "scrape",
                 "--category", job["category"],
                 "--location", job["location"],
-                "--out", str(CSV_FILE),
-                "--reviews-out", str(REVIEWS_FILE),
-                "--db", str(DB_FILE),
+                "--out", str(job_csv),
+                "--reviews-out", str(job_reviews),
+                "--db", str(job_db),
                 "--direct", "--workers", "1",
                 "--max-pages", str(job["max_pages"]),
                 "--research",
@@ -127,6 +173,11 @@ def worker_loop() -> None:
 
                 elapsed = round(time.monotonic() - started, 1)
                 if return_code == 0:
+                    try:
+                        merged = merge_job_csv(job_csv)
+                        log.info("Job %s: %d novas empresas adicionadas ao CSV consolidado", job_id, merged)
+                    except Exception:
+                        log.exception("Could not merge job CSV %s into consolidated CSV", job_id)
                     update_job(job_id, status="ok", message="Pesquisa finalizada.",
                                finished_at=now_iso(), duration_seconds=elapsed, log_tail=lines)
                 else:
@@ -182,7 +233,7 @@ a{color:#2459d3;font-weight:650}.empty{padding:24px 0;color:#737e90}.error{color
 <p class="muted">Cada página pode trazer até cerca de 20 resultados. Pesquisas mais profundas demoram mais e podem sofrer bloqueios; comece com 3.</p>
 <label class="check"><input type="checkbox" id="emails" checked> Tentar extrair e-mails dos sites</label>
 <button id="submit" type="submit">Iniciar pesquisa</button><p id="message" class="muted" aria-live="polite"></p></form>
-</section><section class="card"><div class="jobtop"><h2>Pesquisas</h2><a href="/download">Baixar CSV completo</a></div>
+</section><section class="card"><div class="jobtop"><h2>Pesquisas</h2><a href="/download">Baixar CSV consolidado</a></div>
 <p class="muted">A lista atualiza automaticamente. O CSV reúne os resultados das pesquisas deste servidor.</p>
 <div id="jobs"><div class="empty">Carregando...</div></div></section></div></div>
 <script>
@@ -196,7 +247,7 @@ async function refresh(){
   root.innerHTML=data.map(j=>{
    let html='<div class="job"><div class="jobtop"><strong>'+esc(j.category)+' — '+esc(j.location)+'</strong><span class="status status-'+esc(j.status)+'">'+(labels[j.status]||esc(j.status))+'</span></div>';
    html+='<div class="muted">'+esc(j.created_at||'')+' · '+esc(j.message||'')+'</div>';
-   if(j.status==='ok')html+='<p><a href="/download">Baixar CSV atualizado</a></p>';
+   if(j.status==='ok')html+='<p><a href="/download?id='+encodeURIComponent(j.id)+'">Baixar CSV desta pesquisa</a></p>';
    if(j.log_tail&&j.log_tail.length)html+='<details><summary class="muted">Ver últimas mensagens</summary><div class="logs">'+esc(j.log_tail.join('\n'))+'</div></details>';
    return html+'</div>';
   }).join('');
@@ -254,14 +305,26 @@ class Handler(BaseHTTPRequestHandler):
                 body = json.dumps(data, ensure_ascii=False).encode("utf-8")
             self.send_body(200, body, "application/json; charset=utf-8")
         elif path == "/download":
-            if not CSV_FILE.exists():
-                self.send_body(404, "Ainda não há CSV. Conclua uma pesquisa primeiro.".encode("utf-8"), "text/plain; charset=utf-8")
-                return
-            download_name = (
-                f"google-maps-results-{datetime.now(timezone.utc).strftime('%Y%m%d-%H%M%S')}-"
-                f"{uuid.uuid4().hex[:6]}.csv"
-            )
-            self.send_body(200, CSV_FILE.read_bytes(), "text/csv; charset=utf-8",
+            params = parse_qs(urlsplit(self.path).query)
+            requested_id = params.get("id", [""])[0].strip()
+            if requested_id:
+                with jobs_lock:
+                    job = jobs.get(requested_id)
+                if not job or job.get("status") != "ok":
+                    self.send_body(404, "Resultado dessa pesquisa ainda não está disponível.".encode("utf-8"), "text/plain; charset=utf-8")
+                    return
+                download_path = JOBS_DIR / requested_id / "businesses.csv"
+                if not download_path.exists():
+                    self.send_body(404, "CSV dessa pesquisa não encontrado.".encode("utf-8"), "text/plain; charset=utf-8")
+                    return
+                download_name = f"google-maps-pesquisa-{requested_id[:8]}.csv"
+            else:
+                download_path = CSV_FILE
+                download_name = "google-maps-consolidado.csv"
+                if not download_path.exists():
+                    self.send_body(404, "Ainda não há CSV. Conclua uma pesquisa primeiro.".encode("utf-8"), "text/plain; charset=utf-8")
+                    return
+            self.send_body(200, download_path.read_bytes(), "text/csv; charset=utf-8",
                            {"Content-Disposition": f'attachment; filename="{download_name}"'})
         else:
             self.send_body(404, b"Not found", "text/plain; charset=utf-8")
