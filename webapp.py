@@ -67,7 +67,12 @@ def merge_job_csv(job_csv: Path) -> int:
                     key = row_key(old)
                     if key:
                         known.add(key)
-        added = [row for row in rows if row_key(row) and row_key(row) not in known]
+        added = []
+        for row in rows:
+            key = row_key(row)
+            if key and key not in known:
+                added.append(row)
+                known.add(key)
         if added:
             with CSV_FILE.open("a" if has_file else "w", newline="", encoding="utf-8") as target:
                 writer = csv.DictWriter(target, fieldnames=fieldnames, extrasaction="ignore")
@@ -179,7 +184,8 @@ def worker_loop() -> None:
                     except Exception:
                         log.exception("Could not merge job CSV %s into consolidated CSV", job_id)
                     update_job(job_id, status="ok", message="Pesquisa finalizada.",
-                               finished_at=now_iso(), duration_seconds=elapsed, log_tail=lines)
+                               result_file=str(job_csv), finished_at=now_iso(),
+                               duration_seconds=elapsed, log_tail=lines)
                 else:
                     update_job(job_id, status="failed",
                                message="O scraper terminou com código " + str(return_code) + ". Veja as últimas mensagens.",
@@ -247,7 +253,7 @@ async function refresh(){
   root.innerHTML=data.map(j=>{
    let html='<div class="job"><div class="jobtop"><strong>'+esc(j.category)+' — '+esc(j.location)+'</strong><span class="status status-'+esc(j.status)+'">'+(labels[j.status]||esc(j.status))+'</span></div>';
    html+='<div class="muted">'+esc(j.created_at||'')+' · '+esc(j.message||'')+'</div>';
-   if(j.status==='ok')html+='<p><a href="/download?id='+encodeURIComponent(j.id)+'">Baixar CSV desta pesquisa</a></p>';
+   if(j.status==='ok'&&j.result_file)html+='<p><a href="/download?id='+encodeURIComponent(j.id)+'">Baixar CSV desta pesquisa</a></p>';
    if(j.log_tail&&j.log_tail.length)html+='<details><summary class="muted">Ver últimas mensagens</summary><div class="logs">'+esc(j.log_tail.join('\n'))+'</div></details>';
    return html+'</div>';
   }).join('');
@@ -310,7 +316,7 @@ class Handler(BaseHTTPRequestHandler):
             if requested_id:
                 with jobs_lock:
                     job = jobs.get(requested_id)
-                if not job or job.get("status") != "ok":
+                if not job or job.get("status") != "ok" or not job.get("result_file"):
                     self.send_body(404, "Resultado dessa pesquisa ainda não está disponível.".encode("utf-8"), "text/plain; charset=utf-8")
                     return
                 download_path = JOBS_DIR / requested_id / "businesses.csv"
