@@ -177,8 +177,8 @@ a{color:#2459d3;font-weight:650}.empty{padding:24px 0;color:#737e90}.error{color
 <form id="search"><label for="category">O que deseja encontrar?</label>
 <input id="category" type="text" required maxlength="120" placeholder="Ex.: dentistas, oficinas, restaurantes">
 <label for="location">Cidade, estado e país</label><input id="location" type="text" required maxlength="160" placeholder="Ex.: Frutal, MG, Brasil">
-<label for="pages">Profundidade da busca (páginas)</label><input id="pages" type="number" min="1" max="10" value="3">
-<p class="muted">Cada página pode trazer até cerca de 20 resultados. Comece com 3 para testar.</p>
+<label for="pages">Profundidade da busca (páginas)</label><input id="pages" type="number" min="1" max="30" value="3">
+<p class="muted">Cada página pode trazer até cerca de 20 resultados. Pesquisas mais profundas demoram mais e podem sofrer bloqueios; comece com 3.</p>
 <label class="check"><input type="checkbox" id="emails" checked> Tentar extrair e-mails dos sites</label>
 <button id="submit" type="submit">Iniciar pesquisa</button><p id="message" class="muted" aria-live="polite"></p></form>
 </section><section class="card"><div class="jobtop"><h2>Pesquisas</h2><a href="/download">Baixar CSV completo</a></div>
@@ -278,7 +278,7 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError("Informe a categoria e a cidade.")
             if len(category) > 120 or len(location) > 160:
                 raise ValueError("Texto muito longo.")
-            pages = max(1, min(int(form.get("max_pages", ["3"])[0]), 10))
+            pages = max(1, min(int(form.get("max_pages", ["3"])[0]), 30))
             item = {
                 "id": str(uuid.uuid4()), "category": category, "location": location,
                 "max_pages": pages, "collect_emails": form.get("collect_emails", ["no"])[0] == "yes",
