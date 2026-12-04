@@ -360,3 +360,29 @@ ships with US Census data.
 ## 📄 License
 
 [MIT](LICENSE) — free to use, modify and ship.
+
+
+---
+
+## Versão hospedada com interface web
+
+Este repositório é um fork de implantação do projeto original [sonagara-vashram/google-maps-scraper](https://github.com/sonagara-vashram/google-maps-scraper), mantido sob a licença MIT. O motor de coleta original foi preservado; esta cópia acrescenta uma pequena interface web autenticada para uso pelo navegador e execução no Railway.
+
+### Implantar no Railway
+
+- Builder: **Dockerfile** (arquivo `Dockerfile` na raiz).
+- Start command: deixe em branco para usar o `CMD` da imagem (`python webapp.py`).
+- Porta pública: **8080** (o app também lê a variável `PORT`).
+- Monte um volume persistente em `/gmapsdata`.
+- Defina a variável secreta `APP_PASSWORD` antes de publicar. O servidor se recusa a iniciar sem essa senha.
+- Os dados deste fork ficam em `/gmapsdata/scraper_novo`: banco SQLite, CSV, histórico de pesquisas e logs. Outros arquivos já existentes no volume não são apagados.
+
+### Usar no navegador
+
+Abra o domínio público do serviço, informe a categoria (por exemplo, `dentistas`) e a cidade (por exemplo, `Frutal, MG, Brasil`). As pesquisas entram numa fila com um trabalhador por vez. A página mostra os estados `Na fila`, `Em andamento`, `Concluída` ou `Falhou`, e o botão de download entrega o CSV acumulado.
+
+A interface usa português do Brasil, uma conexão direta e até 10 páginas por pesquisa; comece com 3 páginas. A extração de e-mails pode ser desativada no formulário. Resultados e disponibilidade dependem das respostas do Google; o scraper não garante cobertura completa.
+
+### Aviso de uso
+
+O motor original consulta endpoints internos não documentados do Google Maps e o próprio projeto alerta que isso pode contrariar os Termos de Serviço do Google. Use de forma responsável, observe as leis e os termos aplicáveis e considere a Places API oficial para uso comercial/produção. Consulte também o [aviso e a licença originais](https://github.com/sonagara-vashram/google-maps-scraper).
