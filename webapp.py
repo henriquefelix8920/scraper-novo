@@ -16,7 +16,7 @@ import uuid
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs, urlsplit
 
 ROOT = Path(__file__).resolve().parent
 DATA_DIR = Path(os.environ.get("DATA_DIR", "/gmapsdata/scraper_novo"))
@@ -239,19 +239,20 @@ class Handler(BaseHTTPRequestHandler):
         return False
 
     def do_GET(self) -> None:
-        if self.path == "/healthz":
+        path = urlsplit(self.path).path
+        if path == "/healthz":
             self.send_body(200, b'{"ok":true}', "application/json")
             return
         if not self.require_auth():
             return
-        if self.path == "/":
+        if path == "/":
             self.send_body(200, PAGE.encode("utf-8"))
-        elif self.path == "/api/jobs":
+        elif path == "/api/jobs":
             with jobs_lock:
                 data = sorted(jobs.values(), key=lambda x: x.get("created_at", ""), reverse=True)[:50]
                 body = json.dumps(data, ensure_ascii=False).encode("utf-8")
             self.send_body(200, body, "application/json; charset=utf-8")
-        elif self.path == "/download":
+        elif path == "/download":
             if not CSV_FILE.exists():
                 self.send_body(404, "Ainda não há CSV. Conclua uma pesquisa primeiro.".encode("utf-8"), "text/plain; charset=utf-8")
                 return
@@ -263,7 +264,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         if not self.require_auth():
             return
-        if self.path != "/api/jobs":
+        if urlsplit(self.path).path != "/api/jobs":
             self.send_body(404, b'{"error":"Not found"}', "application/json")
             return
         try:
