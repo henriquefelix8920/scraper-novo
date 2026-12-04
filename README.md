@@ -381,7 +381,7 @@ Este repositório é um fork de implantação do projeto original [sonagara-vash
 
 Abra o domínio público do serviço, informe a categoria (por exemplo, `dentistas`) e a cidade (por exemplo, `Frutal, MG, Brasil`). As pesquisas entram numa fila com um trabalhador por vez. A página mostra os estados `Na fila`, `Em andamento`, `Concluída` ou `Falhou`, e o botão de download entrega o CSV acumulado.
 
-A interface usa português do Brasil, uma conexão direta e até 30 páginas por pesquisa (cerca de 600 resultados potenciais); comece com 3 páginas. Pesquisas mais profundas demoram mais e podem sofrer bloqueios. A extração de e-mails pode ser desativada no formulário. Resultados e disponibilidade dependem das respostas do Google; o scraper não garante cobertura completa.
+A interface usa português do Brasil, uma conexão direta e até 30 páginas por pesquisa (cerca de 600 resultados potenciais); comece com 3 páginas. Cada envio pela interface refaz a consulta mesmo quando a mesma categoria e cidade já foram pesquisadas, preservando a deduplicação do banco de dados. Cada download recebe um nome de arquivo exclusivo. Pesquisas mais profundas demoram mais e podem sofrer bloqueios. A extração de e-mails pode ser desativada no formulário. Resultados e disponibilidade dependem das respostas do Google; o scraper não garante cobertura completa.
 
 ### Aviso de uso
 
